@@ -1,0 +1,391 @@
+/**
+ * @file main.c
+ * @brief Firmware di Nowcasting Meteorologico per STM32F401 (Bare-Metal Puro)
+ * @details Implementa un sistema completo e robusto per l'acquisizione meteo tramite
+ *          sensore DHT11, gestione avanzata dello storico all'avvio (Cold Start), debounce
+ *          software per i pulsanti di controllo (PC13/PC14), inferenza di Machine Learning
+ *          tramite modello Random Forest (m2cgen) e segnalazione acustica intermittente
+ *          tramite buzzer (pattern a 3 impulsi) con logica di persistenza non bloccante.
+ *
+ * @note Risolti bug critici di corruzione della memoria stack/heap mediante l'allocazione
+ *       statica rigorosa delle variabili globali e dei buffer di feature ML.
+ */
+
+#include <stdint.h>
+
+#define __IO volatile
+
+// ============================================================================
+// MAPPA DEI REGISTRI HARDWARE (STM32F401)
+// ============================================================================
+#define RCC_BASE              (0x40023800UL)
+#define GPIOA_BASE            (0x40020000UL)
+#define GPIOC_BASE            (0x40020800UL)
+
+// Registro di abilitazione clock dei bus AHB1 (per attivare le periferiche GPIO)
+#define RCC_AHB1ENR           (*(volatile uint32_t *)(RCC_BASE + 0x30))
+
+// Registri di configurazione e controllo per la porta GPIOA (DHT11 e Buzzer)
+#define GPIOA_MODER           (*(volatile uint32_t *)(GPIOA_BASE + 0x00))
+#define GPIOA_OTYPER          (*(volatile uint32_t *)(GPIOA_BASE + 0x04))
+#define GPIOA_OSPEEDR         (*(volatile uint32_t *)(GPIOA_BASE + 0x08))
+#define GPIOA_PUPDR           (*(volatile uint32_t *)(GPIOA_BASE + 0x0C))
+#define GPIOA_IDR             (*(volatile uint32_t *)(GPIOA_BASE + 0x10))
+#define GPIOA_ODR             (*(volatile uint32_t *)(GPIOA_BASE + 0x14))
+#define GPIOA_BSRR            (*(volatile uint32_t *)(GPIOA_BASE + 0x18))
+
+// Struttura standard per l'accesso ai registri della porta GPIOC (Pulsanti di override)
+typedef struct {
+    __IO uint32_t MODER;
+    __IO uint32_t OTYPER;
+    __IO uint32_t OSPEEDR;
+    __IO uint32_t PUPDR;
+    __IO uint32_t IDR;
+    __IO uint32_t ODR;
+    __IO uint32_t BSRR;
+    __IO uint32_t LCKR;
+    __IO uint32_t AFR[2];
+} GPIO_TypeDef;
+
+#define GPIOC                 ((GPIO_TypeDef *) GPIOC_BASE)
+
+// Registri SysTick integrati nel Core Cortex-M4 per la temporizzazione di sistema
+#define SysTick_CTRL          (*(volatile uint32_t *)(0xE000E010UL))
+#define SysTick_LOAD          (*(volatile uint32_t *)(0xE000E014UL))
+#define SysTick_VAL           (*(volatile uint32_t *)(0xE000E018UL))
+
+// Inclusione del modello di Machine Learning transpilato in C (m2cgen)
+#include "weather_model.h"
+
+// ============================================================================
+// CONFIGURAZIONE E PARAMETRI HARDWARE / LOGICI
+// ============================================================================
+#define DHT11_PIN             (1U << 1)   // Pin dati sensore DHT11 collegato su PA1
+#define BUZZER_PIN            (1U << 6)   // Pin attuatore buzzer collegato su PA6
+#define RAIN_BUTTON_PIN       (1U << 13)  // Pulsante di test/forzatura su PC13
+#define RESET_BUTTON_PIN      (1U << 14)  // Pulsante di reset allarme su PC14
+
+#define NUM_FEATURES          5           // Numero di feature passate al modello ML
+#define HISTORY_SIZE          3           // Finestra temporale per il calcolo delle medie mobili e differenze
+#define PERSISTENCE_THRESHOLD 3           // Soglia di conferme consecutive per scatenare l'allarme
+#define DEBOUNCE_DELAY_MS     50          // Tempo minimo di filtro antirimbalzo per i pulsanti (ms)
+
+// ============================================================================
+// VARIABILI GLOBALI E BUFFER DI STATO (ALLOCAZIONE STATICA PROTETTA)
+// ============================================================================
+// Dichiarate rigorosamente come 'static' a livello globale per evitare che il compilatore
+// le collochi nello stack volatile, prevenendo corruzioni di memoria o sovrascritture indesiderate.
+static volatile uint32_t ms_ticks = 0;    // Contatore globale millisecondi (aggiornato dal SysTick)
+static float current_temp = 0.0f;         // Ultima temperatura valida letta dal sensore
+static float current_rhum = 0.0f;         // Ultima umidità relativa valida letta dal sensore
+
+static double model_output[1] = {0.0};           // Output dell'inferenza ML protetto in memoria statica
+static double model_features[NUM_FEATURES] = {0.0}; // Vettore d'ingresso protetto e allineato a 64-bit
+
+static uint8_t consecutive_alerts = 0;           // Contatore di persistenza delle predizioni positive
+
+// Stati operativi della macchina a stati per la gestione del buzzer intermittente
+typedef enum {
+    ALARM_STATE_IDLE = 0,                 // Stato di quiete: nessun allarme in corso
+    ALARM_STATE_PULSE_ON,                 // Fase in cui il buzzer è attivo (beep)
+    ALARM_STATE_PULSE_OFF                 // Fase di pausa silenziosa tra un beep e l'altro
+} alarm_state_t;
+
+static alarm_state_t alarm_state = ALARM_STATE_IDLE;
+static uint8_t pulse_count = 0;           // Contatore dei beep eseguiti nella sequenza corrente
+static uint32_t alarm_timer = 0;          // Timestamp di riferimento per la temporizzazione dei beep
+
+// Buffer circolari protetti per la memorizzazione dello storico climatico
+static float temp_history[HISTORY_SIZE] = {0};
+static float rhum_history[HISTORY_SIZE] = {0};
+static uint8_t history_index = 0;
+static uint8_t history_filled = 0;
+static uint8_t is_cold_start = 1;         // Flag di controllo per la gestione del transitorio iniziale
+
+// ============================================================================
+// GESTIONE INTERRUPT DI SISTEMA (ISR)
+// ============================================================================
+
+/**
+ * @brief Handler dell'interrupt del timer di sistema SysTick.
+ * @details Eseguito dall'hardware ogni 1 ms esatto. Aggiorna il contatore globale `ms_ticks`.
+ */
+void SysTick_Handler(void) {
+    ms_ticks++;
+}
+
+// ============================================================================
+// FUNZIONI DI INIZIALIZZAZIONE HARDWARE
+// ============================================================================
+
+/**
+ * @brief Abilita la Floating Point Unit (FPU) hardware del Cortex-M4.
+ * @details Configura il registro CPACR per garantire l'accesso completo ai coprocessori
+ *          CP10 e CP11, evitando eccezioni di HardFault durante l'uso di variabili in virgola mobile.
+ */
+static void FPU_Init(void) {
+    volatile uint32_t *cpacr = (volatile uint32_t *)0xE000ED88;
+    *cpacr |= ((3UL << 10 * 2) | (3UL << 11 * 2));
+}
+
+/**
+ * @brief Configura e avvia il timer SysTick.
+ * @details Imposta il registro di ricarica per generare un tick ogni 1 ms (assumendo clock a 16 MHz).
+ */
+static void SysTick_Init(void) {
+    SysTick_LOAD = (16000000 / 1000) - 1; // Intervallo di 1 ms
+    SysTick_VAL = 0;
+    SysTick_CTRL = (1 << 2) | (1 << 1) | (1 << 0); // Processor clock + Interrupt + Enable
+}
+
+/**
+ * @brief Inizializza i pin GPIO delle porte A e C.
+ * @details Configura PA1 (DHT11), PA6 (Buzzer) e i pulsanti di override su PC13/PC14 con pull-up.
+ */
+static void GPIO_Init(void) {
+    // Abilita il clock sul bus AHB1 per GPIOA (bit 0) e GPIOC (bit 2)
+    RCC_AHB1ENR |= (1 << 0) | (1 << 2);
+
+    // Configura PA1 come Output iniziale (MODER1 = 01) per il bus singolo del DHT11
+    GPIOA_MODER &= ~(3U << (1 * 2));
+    GPIOA_MODER |=  (1U << (1 * 2));
+    GPIOA_OTYPER &= ~DHT11_PIN;
+
+    // Configura PA6 come Output Push-Pull (MODER6 = 01) per il controllo del buzzer
+    GPIOA_MODER &= ~(3U << (6 * 2));
+    GPIOA_MODER |=  (1U << (6 * 2));
+    GPIOA_OTYPER &= ~BUZZER_PIN;
+
+    // Configura PC13 e PC14 come Input digitali (MODER = 00) con resistenza di Pull-Up interna (PUPDR = 01)
+    GPIOC->MODER &= ~((3U << (13 * 2)) | (3U << (14 * 2)));
+    GPIOC->PUPDR |=  ((1U << (13 * 2)) | (1U << (14 * 2)));
+}
+
+// ============================================================================
+// PROTOCOLLO DI COMUNICAZIONE SENSORI (DHT11)
+// ============================================================================
+
+/**
+ * @brief Esegue una lettura sicura e non bloccante del sensore DHT11.
+ * @details Gestisce la sequenza di start, la risposta e la decodifica dei 40 bit con timeout rigorosi.
+ * @param hum Puntatore alla variabile per l'umidità relativa (%)
+ * @param temp Puntatore alla variabile per la temperatura (°C)
+ * @return int 0 se OK, 1 in caso di timeout hardware, 2 in caso di errore di checksum.
+ */
+static int DHT11_Read_Safe(uint8_t *hum, uint8_t *temp) {
+    uint8_t data[5] = {0, 0, 0, 0, 0};
+    uint32_t timeout = 0;
+
+    // --- FASE 1: SEQUENZA DI START ---
+    GPIOA_MODER &= ~(3U << (1 * 2));
+    GPIOA_MODER |=  (1U << (1 * 2));
+    GPIOA_ODR &= ~DHT11_PIN;
+
+    uint32_t start = ms_ticks;
+    while ((ms_ticks - start) < 20); // Attesa non bloccante di 20 ms
+
+    GPIOA_ODR |= DHT11_PIN;
+    GPIOA_MODER &= ~(3U << (1 * 2)); // Riconverte in Input
+
+    for(volatile int i = 0; i < 100; i++); // Breve ritardo di Handshaking
+
+    // --- FASE 2: RISPOSTA DEL SENSORE ---
+    timeout = 0;
+    while (GPIOA_IDR & DHT11_PIN) {
+        if (++timeout > 10000) return 1;
+    }
+
+    timeout = 0;
+    while (!(GPIOA_IDR & DHT11_PIN)) {
+        if (++timeout > 10000) return 1;
+    }
+
+    timeout = 0;
+    while (GPIOA_IDR & DHT11_PIN) {
+        if (++timeout > 10000) return 1;
+    }
+
+    // --- FASE 3: CAMPIONAMENTO DEI 40 BIT (5 BYTE) ---
+    for (int i = 0; i < 5; i++) {
+        for (int bit = 7; bit >= 0; bit--) {
+            timeout = 0;
+            while (!(GPIOA_IDR & DHT11_PIN)) {
+                if (++timeout > 10000) return 1;
+            }
+
+            for(volatile int d = 0; d < 70; d++); // Finestra temporale discriminazione bit (0/1)
+
+            if (GPIOA_IDR & DHT11_PIN) {
+                data[i] |= (1 << bit);
+                timeout = 0;
+                while (GPIOA_IDR & DHT11_PIN) {
+                    if (++timeout > 10000) return 1;
+                }
+            }
+        }
+    }
+
+    // --- FASE 4: CONTROLLO DI INTEGRITÀ (CHECKSUM) ---
+    if (data[4] != (uint8_t)(data[0] + data[1] + data[2] + data[3])) {
+        return 2;
+    }
+
+    *hum = data[0];
+    *temp = data[2];
+    return 0;
+}
+
+// ============================================================================
+// ELABORAZIONE STORICO E MACHINE LEARNING
+// ============================================================================
+
+/**
+ * @brief Calcola le feature statistiche e temporali per il modello ML.
+ * @details Gestisce rigorosamente il Cold Start e popola il vettore globale `model_features`
+ *          rispettando l'ordine esatto del dataset di addestramento:
+ *          [0]: temp, [1]: rhum, [2]: temp_diff_3h, [3]: rhum_diff_3h, [4]: rhum_rolling_mean.
+ */
+static void calculate_features(float curr_temp, float curr_rhum, double features[NUM_FEATURES]) {
+    // Gestione Cold Start: inizializza lo storico all'avvio con il primo dato disponibile
+    if (is_cold_start) {
+        for (uint8_t k = 0; k < HISTORY_SIZE; k++) {
+            temp_history[k] = curr_temp;
+            rhum_history[k] = curr_rhum;
+        }
+        is_cold_start = 0;
+    }
+
+    // Aggiorna i buffer circolari storici
+    temp_history[history_index] = curr_temp;
+    rhum_history[history_index] = curr_rhum;
+
+    // Ricava l'indice del campione precedente per il calcolo dei delta
+    uint8_t prev_index = (history_index + HISTORY_SIZE - 1) % HISTORY_SIZE;
+
+    float temp_diff = curr_temp - temp_history[prev_index];
+    float rhum_diff = curr_rhum - rhum_history[prev_index];
+
+    // Calcola la media mobile dell'umidità sulla finestra definita
+    float rhum_sum = 0.0f;
+    for (uint8_t k = 0; k < HISTORY_SIZE; k++) {
+        rhum_sum += rhum_history[k];
+    }
+    float rhum_rolling_mean = rhum_sum / HISTORY_SIZE;
+
+    // Mappatura sicura nell'array globale statico
+    features[0] = (double)curr_temp;         // Indice 0: Temperatura corrente
+    features[1] = (double)curr_rhum;         // Indice 1: Umidità relativa corrente
+    features[2] = (double)temp_diff;         // Indice 2: Variazione temporale della temperatura
+    features[3] = (double)rhum_diff;         // Indice 3: Variazione temporale dell'umidità
+    features[4] = (double)rhum_rolling_mean; // Indice 4: Media mobile dell'umidità
+
+    // Avanza l'indice del buffer circolare in modo sicuro
+    history_index = (history_index + 1) % HISTORY_SIZE;
+    if (!history_filled && history_index == 0) {
+        history_filled = 1;
+    }
+}
+
+// ============================================================================
+// MAIN LOOP PRINCIPALE
+// ============================================================================
+int main(void) {
+    // Inizializzazione dell'hardware di base e della FPU
+    FPU_Init();
+    SysTick_Init();
+    GPIO_Init();
+
+    static uint32_t last_sample_time = 0;         // Timestamp dell'ultima acquisizione del sensore
+    static uint32_t last_rain_button_press = 0;   // Timestamp per il debouncing del pulsante PC13
+    static uint32_t last_reset_button_press = 0;  // Timestamp per il debouncing del pulsante PC14
+
+    while (1) {
+        // --- 1. GESTIONE MANUALE CON DEBOUNCE SOFTWARE (PULSANTI DI OVERRIDE) ---
+
+        // Pulsante su PC13 (Active-Low): Forzatura manuale della sequenza di allarme
+        if (!(GPIOC->IDR & RAIN_BUTTON_PIN)) {
+            if ((ms_ticks - last_rain_button_press) >= DEBOUNCE_DELAY_MS) {
+                last_rain_button_press = ms_ticks;
+                consecutive_alerts = PERSISTENCE_THRESHOLD;
+                alarm_state = ALARM_STATE_IDLE;
+                pulse_count = 0;
+            }
+        }
+        // Pulsante su PC14 (Active-Low): Reset manuale completo dello stato di allarme
+        else if (!(GPIOC->IDR & RESET_BUTTON_PIN)) {
+            if ((ms_ticks - last_reset_button_press) >= DEBOUNCE_DELAY_MS) {
+                last_reset_button_press = ms_ticks;
+                consecutive_alerts = 0;
+                alarm_state = ALARM_STATE_IDLE;
+                pulse_count = 0;
+                GPIOA_BSRR = (BUZZER_PIN << 16); // Spegne immediatamente il buzzer azzerando il pin tramite BSRR
+            }
+        }
+
+        // --- 2. GESTIONE DELLA SEGNALAZIONE INTERMITTENTE (BEEPING NON BLOCCANTE) ---
+        if (alarm_state == ALARM_STATE_PULSE_ON) {
+            GPIOA_BSRR = BUZZER_PIN; // Accende il buzzer (imposta a 1 il pin PA6)
+            if ((ms_ticks - alarm_timer) >= 300) {
+                GPIOA_BSRR = (BUZZER_PIN << 16); // Spegne il buzzer
+                alarm_timer = ms_ticks;
+                alarm_state = ALARM_STATE_PULSE_OFF; // Transizione alla fase di pausa
+            }
+        }
+        else if (alarm_state == ALARM_STATE_PULSE_OFF) {
+            if ((ms_ticks - alarm_timer) >= 300) {
+                pulse_count++;
+                if (pulse_count < 3) {
+                    alarm_timer = ms_ticks;
+                    alarm_state = ALARM_STATE_PULSE_ON; // Esegue il beep successivo
+                } else {
+                    // Sequenza completata con successo: resetta i contatori
+                    consecutive_alerts = 0;
+                    pulse_count = 0;
+                    alarm_state = ALARM_STATE_IDLE;
+                }
+            }
+        }
+
+        // --- 3. CAMPIONAMENTO PERIODICO NON BLOCCANTE (OGNI 2 SECONDI) ---
+        // Eseguito esclusivamente quando il sistema si trova in quiete (IDLE)
+        if (alarm_state == ALARM_STATE_IDLE && ((ms_ticks - last_sample_time) >= 2000)) {
+            last_sample_time = ms_ticks;
+
+            uint8_t hum_val = 0, temp_val = 0;
+
+            // Tenta di acquisire i dati dal sensore in modo sicuro
+            if (DHT11_Read_Safe(&hum_val, &temp_val) == 0) {
+                current_rhum = (float)hum_val;
+                current_temp = (float)temp_val;
+
+                // Calcola le feature storiche salvandole direttamente nell'array globale statico
+                calculate_features(current_temp, current_rhum, model_features);
+
+                // --- 4. INFERENZA DI MACHINE LEARNING ---
+                // Esegue la funzione di predizione generata da m2cgen sui dati protetti
+                score((double *)model_features, (double *)model_output);
+
+                // --- 5. LOGICA DI PERSISTENZA ---
+                // Se la probabilità stimata supera o eguaglia la soglia del 50% (0.5)
+                if (model_output[0] >= 0.5) {
+                    if (consecutive_alerts < PERSISTENCE_THRESHOLD) {
+                        consecutive_alerts++;
+                    }
+                } else {
+                    // Riduce progressivamente il contatore se i parametri rientrano nella norma
+                    if (consecutive_alerts > 0) {
+                        consecutive_alerts--;
+                    }
+                }
+
+                // --- 6. ATTIVAZIONE DELLA SEGNALAZIONE ---
+                // Raggiunta la soglia di persistenza confermata, avvia la sequenza intermittente
+                if (consecutive_alerts >= PERSISTENCE_THRESHOLD) {
+                    pulse_count = 0;
+                    alarm_timer = ms_ticks;
+                    alarm_state = ALARM_STATE_PULSE_ON;
+                }
+            }
+        }
+    }
+}

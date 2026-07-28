@@ -1,0 +1,7 @@
+ms_ticks
+dht_state
+current_temp
+current_rhum
+model_features
+prediction
+consecutive_alerts

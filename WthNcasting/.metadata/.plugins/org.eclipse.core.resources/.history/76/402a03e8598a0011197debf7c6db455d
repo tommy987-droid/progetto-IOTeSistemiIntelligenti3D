@@ -1,0 +1,318 @@
+/**
+ * @file main.c
+ * @brief Firmware di Nowcasting Meteorologico su STM32F401 (Asincrono Bare-Metal)
+ */
+
+#include <stdint.h>
+
+#define __IO volatile
+
+// ============================================================================
+// MAPPA REGISTRI HARDWARE STM32F4
+// ============================================================================
+#define RCC_BASE              (0x40023800UL)
+#define GPIOA_BASE            (0x40020000UL)
+#define GPIOC_BASE            (0x40020800UL)
+#define SYSCFG_BASE           (0x40013800UL)
+#define EXTI_BASE             (0x40013C00UL)
+
+#define RCC_AHB1ENR           (*(volatile uint32_t *)(RCC_BASE + 0x30))
+#define RCC_APB2ENR           (*(volatile uint32_t *)(RCC_BASE + 0x44))
+
+#define GPIOA_MODER           (*(volatile uint32_t *)(GPIOA_BASE + 0x00))
+#define GPIOA_OTYPER          (*(volatile uint32_t *)(GPIOA_BASE + 0x04))
+#define GPIOA_OSPEEDR         (*(volatile uint32_t *)(GPIOA_BASE + 0x08))
+#define GPIOA_PUPDR           (*(volatile uint32_t *)(GPIOA_BASE + 0x0C))
+#define GPIOA_IDR             (*(volatile uint32_t *)(GPIOA_BASE + 0x10))
+#define GPIOA_ODR             (*(volatile uint32_t *)(GPIOA_BASE + 0x14))
+#define GPIOA_BSRR            (*(volatile uint32_t *)(GPIOA_BASE + 0x18))
+
+typedef struct {
+    __IO uint32_t MODER;
+    __IO uint32_t OTYPER;
+    __IO uint32_t OSPEEDR;
+    __IO uint32_t PUPDR;
+    __IO uint32_t IDR;
+    __IO uint32_t ODR;
+    __IO uint32_t BSRR;
+    __IO uint32_t LCKR;
+    __IO uint32_t AFR[2];
+} GPIO_TypeDef;
+
+#define GPIOC               ((GPIO_TypeDef *) GPIOC_BASE)
+
+typedef struct {
+    __IO uint32_t IMR;
+    __IO uint32_t EMR;
+    __IO uint32_t RTSR;
+    __IO uint32_t FTSR;
+    __IO uint32_t SWIER;
+    __IO uint32_t PR;
+} EXTI_TypeDef;
+
+#define EXTI                ((EXTI_TypeDef *) EXTI_BASE)
+
+typedef struct {
+    __IO uint32_t MEMRMP;
+    __IO uint32_t PMC;
+    __IO uint32_t EXTICR[4];
+} SYSCFG_TypeDef;
+
+#define SYSCFG              ((SYSCFG_TypeDef *) SYSCFG_BASE)
+
+// Registri SysTick standard CMSIS
+#define SysTick_CTRL          (*(volatile uint32_t *)(0xE000E010UL))
+#define SysTick_LOAD          (*(volatile uint32_t *)(0xE000E014UL))
+#define SysTick_VAL           (*(volatile uint32_t *)(0xE000E018UL))
+
+// Inclusione del modello di Machine Learning
+#include "weather_model.h"
+
+// ============================================================================
+// CONFIGURAZIONE E PARAMETRI
+// ============================================================================
+#define DHT11_PIN             (1U << 1)   // PA1
+#define BUZZER_PIN            (1U << 6)   // PA6
+#define RAIN_BUTTON_PIN       (1U << 13)  // PC13
+#define RESET_BUTTON_PIN      (1U << 14)  // PC14
+
+#define NUM_FEATURES          5
+#define HISTORY_SIZE          3
+#define PERSISTENCE_THRESHOLD 3
+
+typedef enum {
+    DHT_IDLE = 0,
+    DHT_WAIT_RESPONSE_HIGH,
+    DHT_RECEIVING_BITS,
+    DHT_DONE,
+    DHT_ERROR
+} dht_state_t;
+
+// Variabili globali monitorabili in Live Expression
+volatile uint32_t ms_ticks = 0;
+volatile dht_state_t dht_state = DHT_IDLE;
+volatile uint8_t dht_bits[5] = {0};
+volatile uint8_t byte_idx = 0;
+volatile uint8_t bit_idx = 0;
+
+volatile float current_temp = 0.0f;
+volatile float current_rhum = 0.0f;
+volatile double model_output[1];
+volatile double model_features[NUM_FEATURES];
+volatile uint8_t consecutive_alerts = 0;
+
+static float temp_history[HISTORY_SIZE] = {0};
+static float rhum_history[HISTORY_SIZE] = {0};
+static uint8_t history_index = 0;
+static uint8_t history_filled = 0;
+
+// Funzioni NVIC interne
+static inline void NVIC_EnableIRQ(int IRQn) {
+    *((volatile uint32_t*)0xE000E100UL) = (1UL << (IRQn & 0x1F));
+}
+
+static inline void NVIC_SetPriority(int IRQn, uint32_t priority) {
+    *((volatile uint32_t*)(0xE000E400UL + (IRQn))) = (priority << 6);
+}
+
+#define EXTI1_IRQn 7
+
+// ============================================================================
+// GESTIONE INTERRUPT (ISR)
+// ============================================================================
+void SysTick_Handler(void) {
+    ms_ticks++; // Scatta esattamente ogni 1 millisecondo
+}
+
+/**
+ * @brief Interrupt esterno sul pin PA1: gestisce la ricezione asincrona dei bit
+ */
+void EXTI1_IRQHandler(void) {
+    if (EXTI->PR & DHT11_PIN) {
+        EXTI->PR = DHT11_PIN; // Pulisce il flag di interrupt
+
+        uint32_t current_time = SysTick_VAL;
+        static uint32_t last_time = 0;
+
+        if (dht_state == DHT_WAIT_RESPONSE_HIGH) {
+            dht_state = DHT_RECEIVING_BITS;
+            byte_idx = 0;
+            bit_idx = 0;
+            for(int i = 0; i < 5; i++) dht_bits[i] = 0;
+            last_time = current_time;
+        }
+        else if (dht_state == DHT_RECEIVING_BITS) {
+            uint32_t duration = (last_time >= current_time) ? (last_time - current_time) : (SysTick_LOAD - current_time + last_time);
+            last_time = current_time;
+
+            if (!(GPIOA_IDR & DHT11_PIN)) {
+                dht_bits[byte_idx] <<= 1;
+                // Soglia temporale per discriminare 0 e 1
+                if (duration > (16 * 40)) {
+                    dht_bits[byte_idx] |= 1;
+                }
+
+                bit_idx++;
+                if (bit_idx >= 8) {
+                    bit_idx = 0;
+                    byte_idx++;
+                    if (byte_idx >= 5) {
+                        dht_state = DHT_DONE;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// INIZIALIZZAZIONE HARDWARE
+// ============================================================================
+static void SysTick_Init(void) {
+    SysTick_LOAD = (16000000 / 1000) - 1; // Intervallo esatto di 1ms a 16MHz
+    SysTick_VAL = 0;
+    SysTick_CTRL = (1 << 2) | (1 << 1) | (1 << 0); // CLKSOURCE (16MHz) + TICKINT (Interrupt attivo) + ENABLE
+}
+
+static void delay_us(uint32_t us) {
+    uint32_t start_tick = ms_ticks;
+    uint32_t target_ms = us / 1000;
+    if (target_ms == 0) target_ms = 1;
+    while ((ms_ticks - start_tick) < target_ms);
+}
+
+static void GPIO_Init(void) {
+    RCC_AHB1ENR |= (1 << 0) | (1 << 2); // Abilita GPIOA e GPIOC
+
+    // Configura PA1 come Output iniziale
+    GPIOA_MODER &= ~(3U << (1 * 2));
+    GPIOA_MODER |=  (1U << (1 * 2));
+    GPIOA_OTYPER &= ~DHT11_PIN;
+
+    // Configura PA6 (Buzzer) come Output
+    GPIOA_MODER &= ~(3U << (6 * 2));
+    GPIOA_MODER |=  (1U << (6 * 2));
+    GPIOA_OTYPER &= ~BUZZER_PIN;
+
+    // Configura PC13 e PC14 come Input con Pull-Up
+    GPIOC->MODER &= ~((3U << (13 * 2)) | (3U << (14 * 2)));
+    GPIOC->PUPDR |=  ((1U << (13 * 2)) | (1U << (14 * 2)));
+}
+
+static void EXTI1_Init(void) {
+    RCC_APB2ENR |= (1 << 4); // Abilita SYSCFG clock
+
+    SYSCFG->EXTICR[0] &= ~(0x0F << 4); // Mappa EXTI1 su PA1
+
+    EXTI->IMR  |= DHT11_PIN;
+    EXTI->RTSR |= DHT11_PIN;  // Fronte di salita
+    EXTI->FTSR |= DHT11_PIN;  // Fronte di discesa
+
+    NVIC_SetPriority(EXTI1_IRQn, 2);
+    NVIC_EnableIRQ(EXTI1_IRQn);
+}
+
+static void DHT11_StartRead(void) {
+    EXTI->IMR &= ~DHT11_PIN; // Disabilita interrupt momentaneamente
+
+    GPIOA_MODER &= ~(3U << (1 * 2));
+    GPIOA_MODER |=  (1U << (1 * 2));
+
+    // Impulso di start: livello basso per 20ms, poi alto per 40us
+    GPIOA_BSRR = (DHT11_PIN << 16);
+
+    uint32_t start = ms_ticks;
+    while ((ms_ticks - start) < 20); // Attesa 20ms pulita
+
+    GPIOA_BSRR = DHT11_PIN;
+
+    // Breve pausa in cicli macchina per i 40us di alto
+    for(volatile int i = 0; i < 160; i++);
+
+    GPIOA_MODER &= ~(3U << (1 * 2)); // Riporta in Input
+
+    dht_state = DHT_WAIT_RESPONSE_HIGH;
+    EXTI->PR = DHT11_PIN;
+    EXTI->IMR |= DHT11_PIN; // Riabilita interrupt
+}
+
+// Calcolo delle feature storiche
+static void calculate_features(float curr_temp, float curr_rhum, volatile double features[NUM_FEATURES]) {
+    temp_history[history_index] = curr_temp;
+    rhum_history[history_index] = curr_rhum;
+
+    uint8_t prev_index = (history_index + HISTORY_SIZE - 1) % HISTORY_SIZE;
+    float temp_diff = curr_temp - temp_history[prev_index];
+    float rhum_diff = curr_rhum - rhum_history[prev_index];
+
+    float rhum_sum = 0.0f;
+    for (uint8_t k = 0; k < HISTORY_SIZE; k++) {
+        rhum_sum += rhum_history[k];
+    }
+    float rhum_rolling_mean = rhum_sum / HISTORY_SIZE;
+
+    features[0] = (double)curr_temp;
+    features[1] = (double)curr_rhum;
+    features[2] = (double)temp_diff;
+    features[3] = (double)rhum_diff;
+    features[4] = (double)rhum_rolling_mean;
+
+    history_index = (history_index + 1) % HISTORY_SIZE;
+    if (!history_filled && history_index == 0) {
+        history_filled = 1;
+    }
+}
+
+// ============================================================================
+// MAIN LOOP
+// ============================================================================
+int main(void) {
+    SysTick_Init();
+    GPIO_Init();
+    EXTI1_Init();
+
+    static uint32_t last_sample_time = 0;
+
+    while (1) {
+        // --- 1. GESTIONE OVERRIDE MANUALE PULSANTI ---
+        if (!(GPIOC->IDR & RAIN_BUTTON_PIN)) {
+            consecutive_alerts = PERSISTENCE_THRESHOLD;
+            GPIOA_BSRR = BUZZER_PIN;
+        } else if (!(GPIOC->IDR & RESET_BUTTON_PIN)) {
+            consecutive_alerts = 0;
+            GPIOA_BSRR = (BUZZER_PIN << 16);
+        }
+
+        // --- 2. AVVIO LETTURA ASINCRONA OGNI 2 SECONDI ---
+        if ((ms_ticks - last_sample_time) >= 2000) {
+            last_sample_time = ms_ticks;
+            if (dht_state == DHT_IDLE || dht_state == DHT_DONE || dht_state == DHT_ERROR) {
+                DHT11_StartRead();
+            }
+        }
+
+        // --- 3. ELABORAZIONE QUANDO LA ISR HA COMPLETATO LA RICEZIONE ---
+        if (dht_state == DHT_DONE) {
+            if (dht_bits[4] == ((dht_bits[0] + dht_bits[1] + dht_bits[2] + dht_bits[3]) & 0xFF)) {
+                current_rhum = (float)dht_bits[0];
+                current_temp = (float)dht_bits[2];
+
+                calculate_features(current_temp, current_rhum, model_features);
+                score((double *)model_features, (double *)model_output);
+
+                if (model_output[0] >= 0.5) {
+                    if (consecutive_alerts < PERSISTENCE_THRESHOLD) consecutive_alerts++;
+                } else {
+                    if (consecutive_alerts > 0) consecutive_alerts--;
+                }
+
+                if (consecutive_alerts >= PERSISTENCE_THRESHOLD) {
+                    GPIOA_BSRR = BUZZER_PIN;
+                } else {
+                    GPIOA_BSRR = (BUZZER_PIN << 16);
+                }
+            }
+            dht_state = DHT_IDLE;
+        }
+    }
+}

@@ -1,0 +1,407 @@
+09:19:58 **** Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc -mcpu=cortex-m4 -g3 -DDEBUG -c -x assembler-with-cpp -MMD -MP -MF"Startup/startup_stm32f401retx.d" -MT"Startup/startup_stm32f401retx.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Startup/startup_stm32f401retx.o" "../Startup/startup_stm32f401retx.s"
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc "../Src/syscalls.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/syscalls.d" -MT"Src/syscalls.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/syscalls.o"
+arm-none-eabi-gcc "../Src/sysmem.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/sysmem.d" -MT"Src/sysmem.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/sysmem.o"
+../Src/main.c: In function 'EXTI1_Init':
+../Src/main.c:357:10: error: 'RCC_TypeDef' has no member named 'APB2ENR'; did you mean 'AHB2ENR'?
+  357 |     RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN; // Accende il clock per i sistemi di configurazione
+      |          ^~~~~~~
+      |          AHB2ENR
+../Src/main.c: In function 'main':
+../Src/main.c:490:37: error: too few arguments to function 'score'
+  490 |                 double prediction = score(model_features); // Restituisce un numero da 0.0 a 1.0 (probabilità di pioggia)
+      |                                     ^~~~~
+In file included from ../Src/main.c:162:
+../Inc/weather_model.h:10:6: note: declared here
+   10 | void score(double * input, double * output) {
+      |      ^~~~~
+make: *** [Src/subdir.mk:25: Src/main.o] Error 1
+"make -j7 all" terminated with exit code 2. Build might be incomplete.
+09:24:00 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+../Src/main.c: In function 'EXTI1_Init':
+../Src/main.c:356:10: error: 'RCC_TypeDef' has no member named 'APB2ENR'; did you mean 'AHB2ENR'?
+  356 |     RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN; // Accende il clock per i sistemi di configurazione
+      |          ^~~~~~~
+      |          AHB2ENR
+make: *** [Src/subdir.mk:25: Src/main.o] Error 1
+"make -j7 all" terminated with exit code 2. Build might be incomplete.
+09:25:44 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+/Applications/STM32CubeIDE.app/Contents/Eclipse/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.14.3.rel1.macosaarch64_1.0.0.202602081740/tools/bin/../lib/gcc/arm-none-eabi/14.3.1/../../../../arm-none-eabi/bin/ld: WthNcasting.elf section `.text' will not fit in region `FLASH'
+/Applications/STM32CubeIDE.app/Contents/Eclipse/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.14.3.rel1.macosaarch64_1.0.0.202602081740/tools/bin/../lib/gcc/arm-none-eabi/14.3.1/../../../../arm-none-eabi/bin/ld: region `FLASH' overflowed by 1243112 bytes
+collect2: error: ld returned 1 exit status
+make: *** [makefile:63: WthNcasting.elf] Error 1
+"make -j7 all" terminated with exit code 2. Build might be incomplete.
+09:33:25 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178460	      0	   1624	 180084	  2bf74	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+09:33:31 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-size  WthNcasting.elf 
+   text	   data	    bss	    dec	    hex	filename
+ 178460	      0	   1624	 180084	  2bf74	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+09:37:04 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-size  WthNcasting.elf 
+   text	   data	    bss	    dec	    hex	filename
+ 178460	      0	   1624	 180084	  2bf74	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+09:39:17 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-size  WthNcasting.elf 
+   text	   data	    bss	    dec	    hex	filename
+ 178460	      0	   1624	 180084	  2bf74	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+09:43:07 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+../Src/main.c: In function 'main':
+../Src/main.c:496:64: warning: passing argument 3 of 'calculate_features' discards 'volatile' qualifier from pointer target type [-Wdiscarded-qualifiers]
+  496 |                 calculate_features(current_temp, current_rhum, model_features);
+      |                                                                ^~~~~~~~~~~~~~
+../Src/main.c:413:73: note: expected 'double *' but argument is of type 'volatile double *'
+  413 | static void calculate_features(float curr_temp, float curr_rhum, double features[NUM_FEATURES]) {
+      |                                                                  ~~~~~~~^~~~~~~~~~~~~~~~~~~~~~
+../Src/main.c:497:23: warning: passing argument 1 of 'score' discards 'volatile' qualifier from pointer target type [-Wdiscarded-qualifiers]
+  497 |                 score(model_features, model_output); // Passa l'array di input e il puntatore in cui scrivere il risultato
+      |                       ^~~~~~~~~~~~~~
+In file included from ../Src/main.c:164:
+../Inc/weather_model.h:10:21: note: expected 'double *' but argument is of type 'volatile double *'
+   10 | void score(double * input, double * output) {
+      |            ~~~~~~~~~^~~~~
+../Src/main.c:497:39: warning: passing argument 2 of 'score' discards 'volatile' qualifier from pointer target type [-Wdiscarded-qualifiers]
+  497 |                 score(model_features, model_output); // Passa l'array di input e il puntatore in cui scrivere il risultato
+      |                                       ^~~~~~~~~~~~
+../Inc/weather_model.h:10:37: note: expected 'double *' but argument is of type 'volatile double *'
+   10 | void score(double * input, double * output) {
+      |                            ~~~~~~~~~^~~~~~
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178472	      0	   1680	 180152	  2bfb8	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+09:48:55 **** Build of configuration Debug for project testCubeIde ****
+make -j7 all 
+arm-none-eabi-gcc -mcpu=cortex-m4 -g3 -DDEBUG -c -x assembler-with-cpp -MMD -MP -MF"Startup/startup_stm32f401retx.d" -MT"Startup/startup_stm32f401retx.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Startup/startup_stm32f401retx.o" "../Startup/startup_stm32f401retx.s"
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc "../Src/syscalls.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/syscalls.d" -MT"Src/syscalls.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/syscalls.o"
+arm-none-eabi-gcc "../Src/sysmem.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/sysmem.d" -MT"Src/sysmem.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/sysmem.o"
+arm-none-eabi-gcc -o "testCubeIde.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/test/testCubeIde/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="testCubeIde.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: testCubeIde.elf
+ 
+arm-none-eabi-size  testCubeIde.elf 
+arm-none-eabi-objdump -h -S testCubeIde.elf  > "testCubeIde.list"
+   text	   data	    bss	    dec	    hex	filename
+   1400	      0	   1576	   2976	    ba0	testCubeIde.elf
+Finished building: default.size.stdout
+ 
+Finished building: testCubeIde.list
+ 
+09:48:59 **** Incremental Build of configuration Debug for project testCubeIde ****
+make -j7 all 
+arm-none-eabi-size  testCubeIde.elf 
+   text	   data	    bss	    dec	    hex	filename
+   1400	      0	   1576	   2976	    ba0	testCubeIde.elf
+Finished building: default.size.stdout
+ 
+09:52:30 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178376	      0	   1680	 180056	  2bf58	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+09:54:35 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+../Src/main.c:177:13: warning: 'delay_us' defined but not used [-Wunused-function]
+  177 | static void delay_us(uint32_t us) {
+      |             ^~~~~~~~
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178324	      0	   1680	 180004	  2bf24	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+09:57:01 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178372	      0	   1680	 180052	  2bf54	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+10:24:07 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178112	      0	   1664	 179776	  2be40	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+10:27:21 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-size  WthNcasting.elf 
+   text	   data	    bss	    dec	    hex	filename
+ 178112	      0	   1664	 179776	  2be40	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+10:27:40 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178112	      0	   1664	 179776	  2be40	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+10:32:25 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-size  WthNcasting.elf 
+   text	   data	    bss	    dec	    hex	filename
+ 178112	      0	   1664	 179776	  2be40	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+10:34:23 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178300	      0	   1664	 179964	  2befc	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+10:49:29 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178412	      4	   1672	 180088	  2bf78	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+11:00:49 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178388	      4	   1672	 180064	  2bf60	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+11:08:48 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178468	      4	   1672	 180144	  2bfb0	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+11:09:06 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-size  WthNcasting.elf 
+   text	   data	    bss	    dec	    hex	filename
+ 178468	      4	   1672	 180144	  2bfb0	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+11:10:20 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-size  WthNcasting.elf 
+   text	   data	    bss	    dec	    hex	filename
+ 178468	      4	   1672	 180144	  2bfb0	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+11:13:20 **** Cleaning Selected Files of configuration Debug for project WthNcasting ****
+Info: Internal Builder is used for build
+Debug/Src/main.o deleted.
+Debug/Src/main.su deleted.
+Debug/Src/main.cyclo deleted.
+11:14:34 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178388	      4	   1672	 180064	  2bf60	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+11:18:27 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178388	      4	   1672	 180064	  2bf60	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+11:23:44 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178332	      4	   1652	 179988	  2bf14	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+11:24:39 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-size  WthNcasting.elf 
+   text	   data	    bss	    dec	    hex	filename
+ 178332	      4	   1652	 179988	  2bf14	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+11:31:22 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178388	      4	   1672	 180064	  2bf60	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+11:34:51 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178388	      4	   1672	 180064	  2bf60	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+11:38:47 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-size  WthNcasting.elf 
+   text	   data	    bss	    dec	    hex	filename
+ 178388	      4	   1672	 180064	  2bf60	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+11:47:07 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178388	      4	   1680	 180072	  2bf68	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 
+12:02:25 **** Incremental Build of configuration Debug for project WthNcasting ****
+make -j7 all 
+arm-none-eabi-gcc "../Src/main.c" -mcpu=cortex-m4 -std=gnu11 -g3 -DDEBUG -DSTM32 -DSTM32F401RETx -DSTM32F4 -c -I../Inc -O0 -ffunction-sections -fdata-sections -Wall -fstack-usage -fcyclomatic-complexity -MMD -MP -MF"Src/main.d" -MT"Src/main.o" --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -o "Src/main.o"
+arm-none-eabi-gcc -o "WthNcasting.elf" @"objects.list"   -mcpu=cortex-m4 -T"/Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/WthNcasting/STM32F401RETX_FLASH.ld" --specs=nosys.specs -Wl,-Map="WthNcasting.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv4-sp-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+Finished building target: WthNcasting.elf
+ 
+arm-none-eabi-size  WthNcasting.elf 
+arm-none-eabi-objdump -h -S WthNcasting.elf  > "WthNcasting.list"
+   text	   data	    bss	    dec	    hex	filename
+ 178388	      4	   1680	 180072	  2bf68	WthNcasting.elf
+Finished building: default.size.stdout
+ 
+Finished building: WthNcasting.list
+ 

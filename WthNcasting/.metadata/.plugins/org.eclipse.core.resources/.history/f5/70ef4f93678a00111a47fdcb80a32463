@@ -1,0 +1,316 @@
+/**
+ * @file main.c
+ * @brief Firmware di Nowcasting Meteorologico per STM32F401 (Bare-Metal Puro)
+ * @details Versione corretta e verificata: ripristinata la tipizzazione nativa in `double`
+ *          per i vettori di feature e output del modello m2cgen, eliminando ogni disallineamento
+ *          di puntatori e garantendo la piena integrità dei dati di input (es. 29.0).
+ */
+
+#include <stdint.h>
+
+#define __IO volatile
+
+// ============================================================================
+// MAPPA DEI REGISTRI HARDWARE (STM32F401)
+// ============================================================================
+#define RCC_BASE              (0x40023800UL)
+#define GPIOA_BASE            (0x40020000UL)
+#define GPIOC_BASE            (0x40020800UL)
+
+#define RCC_AHB1ENR           (*(volatile uint32_t *)(RCC_BASE + 0x30))
+
+#define GPIOA_MODER           (*(volatile uint32_t *)(GPIOA_BASE + 0x00))
+#define GPIOA_OTYPER          (*(volatile uint32_t *)(GPIOA_BASE + 0x04))
+#define GPIOA_OSPEEDR         (*(volatile uint32_t *)(GPIOA_BASE + 0x08))
+#define GPIOA_PUPDR           (*(volatile uint32_t *)(GPIOA_BASE + 0x0C))
+#define GPIOA_IDR             (*(volatile uint32_t *)(GPIOA_BASE + 0x10))
+#define GPIOA_ODR             (*(volatile uint32_t *)(GPIOA_BASE + 0x14))
+#define GPIOA_BSRR            (*(volatile uint32_t *)(GPIOA_BASE + 0x18))
+
+typedef struct {
+    __IO uint32_t MODER;
+    __IO uint32_t OTYPER;
+    __IO uint32_t OSPEEDR;
+    __IO uint32_t PUPDR;
+    __IO uint32_t IDR;
+    __IO uint32_t ODR;
+    __IO uint32_t BSRR;
+    __IO uint32_t LCKR;
+    __IO uint32_t AFR[2];
+} GPIO_TypeDef;
+
+#define GPIOC                 ((GPIO_TypeDef *) GPIOC_BASE)
+
+#define SysTick_CTRL          (*(volatile uint32_t *)(0xE000E010UL))
+#define SysTick_LOAD          (*(volatile uint32_t *)(0xE000E014UL))
+#define SysTick_VAL           (*(volatile uint32_t *)(0xE000E018UL))
+
+// Inclusione del modello di Machine Learning transpilato in C (m2cgen)
+#include "weather_model.h"
+
+// ============================================================================
+// CONFIGURAZIONE E PARAMETRI HARDWARE / LOGICI
+// ============================================================================
+#define DHT11_PIN             (1U << 1)
+#define BUZZER_PIN            (1U << 6)
+#define RAIN_BUTTON_PIN       (1U << 13)
+#define RESET_BUTTON_PIN      (1U << 14)
+
+#define NUM_FEATURES          5
+#define HISTORY_SIZE          3
+#define PERSISTENCE_THRESHOLD 3
+#define DEBOUNCE_DELAY_MS     50
+
+// ============================================================================
+// VARIABILI GLOBALI E BUFFER DI STATO (ALLOCAZIONE STATICA PROTETTA)
+// ============================================================================
+// DICHIARATE RIGOROSAMENTE IN DOUBLE COME RICHIESTO DA M2CGEN
+static volatile uint32_t ms_ticks = 0;
+static float current_temp = 0.0f;
+static float current_rhum = 0.0f;
+
+static double model_output[1] = {0.0};          // Output nativo in double
+static double model_features[NUM_FEATURES] = {0.0}; // Vettore d'ingresso nativo in double a 64-bit
+
+static uint8_t consecutive_alerts = 0;
+
+typedef enum {
+    ALARM_STATE_IDLE = 0,
+    ALARM_STATE_PULSE_ON,
+    ALARM_STATE_PULSE_OFF
+} alarm_state_t;
+
+static alarm_state_t alarm_state = ALARM_STATE_IDLE;
+static uint8_t pulse_count = 0;
+static uint32_t alarm_timer = 0;
+
+static float temp_history[HISTORY_SIZE] = {0};
+static float rhum_history[HISTORY_SIZE] = {0};
+static uint8_t history_index = 0;
+static uint8_t history_filled = 0;
+static uint8_t is_cold_start = 1;
+
+// ============================================================================
+// GESTIONE INTERRUPT DI SISTEMA (ISR)
+// ============================================================================
+void SysTick_Handler(void) {
+    ms_ticks++;
+}
+
+// ============================================================================
+// FUNZIONI DI INIZIALIZZAZIONE HARDWARE
+// ============================================================================
+static void FPU_Init(void) {
+    volatile uint32_t *cpacr = (volatile uint32_t *)0xE000ED88;
+    *cpacr |= ((3UL << 10 * 2) | (3UL << 11 * 2));
+}
+
+static void SysTick_Init(void) {
+    SysTick_LOAD = (16000000 / 1000) - 1;
+    SysTick_VAL = 0;
+    SysTick_CTRL = (1 << 2) | (1 << 1) | (1 << 0);
+}
+
+static void GPIO_Init(void) {
+    RCC_AHB1ENR |= (1 << 0) | (1 << 2);
+
+    GPIOA_MODER &= ~(3U << (1 * 2));
+    GPIOA_MODER |=  (1U << (1 * 2));
+    GPIOA_OTYPER &= ~DHT11_PIN;
+
+    GPIOA_MODER &= ~(3U << (6 * 2));
+    GPIOA_MODER |=  (1U << (6 * 2));
+    GPIOA_OTYPER &= ~BUZZER_PIN;
+
+    GPIOC->MODER &= ~((3U << (13 * 2)) | (3U << (14 * 2)));
+    GPIOC->PUPDR |=  ((1U << (13 * 2)) | (1U << (14 * 2)));
+}
+
+// ============================================================================
+// PROTOCOLLO DI COMUNICAZIONE SENSORI (DHT11)
+// ============================================================================
+static int DHT11_Read_Safe(uint8_t *hum, uint8_t *temp) {
+    uint8_t data[5] = {0, 0, 0, 0, 0};
+    uint32_t timeout = 0;
+
+    GPIOA_MODER &= ~(3U << (1 * 2));
+    GPIOA_MODER |=  (1U << (1 * 2));
+    GPIOA_ODR &= ~DHT11_PIN;
+
+    uint32_t start = ms_ticks;
+    while ((ms_ticks - start) < 20);
+
+    GPIOA_ODR |= DHT11_PIN;
+    GPIOA_MODER &= ~(3U << (1 * 2));
+
+    for(volatile int i = 0; i < 100; i++);
+
+    timeout = 0;
+    while (GPIOA_IDR & DHT11_PIN) {
+        if (++timeout > 10000) return 1;
+    }
+
+    timeout = 0;
+    while (!(GPIOA_IDR & DHT11_PIN)) {
+        if (++timeout > 10000) return 1;
+    }
+
+    timeout = 0;
+    while (GPIOA_IDR & DHT11_PIN) {
+        if (++timeout > 10000) return 1;
+    }
+
+    for (int i = 0; i < 5; i++) {
+        for (int bit = 7; bit >= 0; bit--) {
+            timeout = 0;
+            while (!(GPIOA_IDR & DHT11_PIN)) {
+                if (++timeout > 10000) return 1;
+            }
+
+            for(volatile int d = 0; d < 70; d++);
+
+            if (GPIOA_IDR & DHT11_PIN) {
+                data[i] |= (1 << bit);
+                timeout = 0;
+                while (GPIOA_IDR & DHT11_PIN) {
+                    if (++timeout > 10000) return 1;
+                }
+            }
+        }
+    }
+
+    if (data[4] != (uint8_t)(data[0] + data[1] + data[2] + data[3])) {
+        return 2;
+    }
+
+    *hum = data[0];
+    *temp = data[2];
+    return 0;
+}
+
+// ============================================================================
+// ELABORAZIONE STORICO E MACHINE LEARNING (FIRMA DOUBLE RIPRISTINATA)
+// ============================================================================
+static void calculate_features(float curr_temp, float curr_rhum, double features[NUM_FEATURES]) {
+    if (is_cold_start) {
+        for (uint8_t k = 0; k < HISTORY_SIZE; k++) {
+            temp_history[k] = curr_temp;
+            rhum_history[k] = curr_rhum;
+        }
+        is_cold_start = 0;
+    }
+
+    temp_history[history_index] = curr_temp;
+    rhum_history[history_index] = curr_rhum;
+
+    uint8_t prev_index = (history_index + HISTORY_SIZE - 1) % HISTORY_SIZE;
+
+    float temp_diff = curr_temp - temp_history[prev_index];
+    float rhum_diff = curr_rhum - rhum_history[prev_index];
+
+    float rhum_sum = 0.0f;
+    for (uint8_t k = 0; k < HISTORY_SIZE; k++) {
+        rhum_sum += rhum_history[k];
+    }
+    float rhum_rolling_mean = rhum_sum / HISTORY_SIZE;
+
+    // Assegnazione diretta in double senza alterazioni di tipo
+    features[0] = (double)curr_temp;
+    features[1] = (double)curr_rhum;
+    features[2] = (double)temp_diff;
+    features[3] = (double)rhum_diff;
+    features[4] = (double)rhum_rolling_mean;
+
+    history_index = (history_index + 1) % HISTORY_SIZE;
+    if (!history_filled && history_index == 0) {
+        history_filled = 1;
+    }
+}
+
+// ============================================================================
+// MAIN LOOP PRINCIPALE
+// ============================================================================
+int main(void) {
+    FPU_Init();
+    SysTick_Init();
+    GPIO_Init();
+
+    static uint32_t last_sample_time = 0;
+    static uint32_t last_rain_button_press = 0;
+    static uint32_t last_reset_button_press = 0;
+
+    while (1) {
+        if (!(GPIOC->IDR & RAIN_BUTTON_PIN)) {
+            if ((ms_ticks - last_rain_button_press) >= DEBOUNCE_DELAY_MS) {
+                last_rain_button_press = ms_ticks;
+                consecutive_alerts = PERSISTENCE_THRESHOLD;
+                alarm_state = ALARM_STATE_IDLE;
+                pulse_count = 0;
+            }
+        }
+        else if (!(GPIOC->IDR & RESET_BUTTON_PIN)) {
+            if ((ms_ticks - last_reset_button_press) >= DEBOUNCE_DELAY_MS) {
+                last_reset_button_press = ms_ticks;
+                consecutive_alerts = 0;
+                alarm_state = ALARM_STATE_IDLE;
+                pulse_count = 0;
+                GPIOA_BSRR = (BUZZER_PIN << 16);
+            }
+        }
+
+        if (alarm_state == ALARM_STATE_PULSE_ON) {
+            GPIOA_BSRR = BUZZER_PIN;
+            if ((ms_ticks - alarm_timer) >= 300) {
+                GPIOA_BSRR = (BUZZER_PIN << 16);
+                alarm_timer = ms_ticks;
+                alarm_state = ALARM_STATE_PULSE_OFF;
+            }
+        }
+        else if (alarm_state == ALARM_STATE_PULSE_OFF) {
+            if ((ms_ticks - alarm_timer) >= 300) {
+                pulse_count++;
+                if (pulse_count < 3) {
+                    alarm_timer = ms_ticks;
+                    alarm_state = ALARM_STATE_PULSE_ON;
+                } else {
+                    consecutive_alerts = 0;
+                    pulse_count = 0;
+                    alarm_state = ALARM_STATE_IDLE;
+                }
+            }
+        }
+
+        if (alarm_state == ALARM_STATE_IDLE && ((ms_ticks - last_sample_time) >= 2000)) {
+            last_sample_time = ms_ticks;
+
+            uint8_t hum_val = 0, temp_val = 0;
+
+            if (DHT11_Read_Safe(&hum_val, &temp_val) == 0) {
+                current_rhum = (float)hum_val;
+                current_temp = (float)temp_val;
+
+                // Passaggio dell'array nativo in double senza cast pericolosi
+                calculate_features(current_temp, current_rhum, model_features);
+
+                // INFERENZA ML: Chiamata pulita con i tipi originali attesi da m2cgen
+                score(model_features, model_output);
+
+                if (model_output[0] >= 0.5) {
+                    if (consecutive_alerts < PERSISTENCE_THRESHOLD) {
+                        consecutive_alerts++;
+                    }
+                } else {
+                    if (consecutive_alerts > 0) {
+                        consecutive_alerts--;
+                    }
+                }
+
+                if (consecutive_alerts >= PERSISTENCE_THRESHOLD) {
+                    pulse_count = 0;
+                    alarm_timer = ms_ticks;
+                    alarm_state = ALARM_STATE_PULSE_ON;
+                }
+            }
+        }
+    }
+}

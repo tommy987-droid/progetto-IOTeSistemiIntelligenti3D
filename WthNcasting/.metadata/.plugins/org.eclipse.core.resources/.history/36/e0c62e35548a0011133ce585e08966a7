@@ -1,0 +1,400 @@
+/**
+ * @file main.c
+ * @brief Firmware di Nowcasting Meteorologico su STM32F401 (Bare-Metal Puro)
+ *
+ * DESCRIZIONE GENERALE:
+ * Questo programma acquisisce periodicamente i dati di temperatura e umidità da un sensore
+ * DHT11 collegato al pin PA1 di una scheda STM32F401 (Nucleo). I dati vengono elaborati per
+ * calcolare metriche storiche (medie mobili e differenze) e dati in pasto a un modello di
+ * Machine Learning (Random Forest convertito in C tramite m2cgen). A seconda dell'esito
+ * della predizione, un buzzer attivo collegato al pin PA6 viene attivato o disattivato.
+ * Il firmware include anche la gestione manuale tramite il pulsante utente blu (PC13)
+ * per forzare l'allarme e un pulsante di reset (PC14) per spegnerlo.
+ *
+ * APPROCCIO ARCHITETTURALE:
+ * - Sviluppo rigorosamente "Bare-Metal" (senza l'uso di librerie HAL o CubeMX di ST).
+ * - Utilizzo di registri a livello hardware per configurare clock, GPIO e interrupt.
+ * - Gestione asincrona del sensore DHT11 tramite External Interrupt (EXTI) per evitare
+ *   di bloccare la CPU con cicli di attesa attiva (polling).
+ */
+
+#include "main.h"
+#include "weather_model.h" // Modello Random Forest esportato in C
+
+// ============================================================================
+// DEFINIZIONI DEI PIN E DELL'HARDWARE (Mappatura dei registri)
+// ============================================================================
+#define DHT11_PIN           (1U << 1)   // Pin PA1: Linea dati del sensore DHT11
+#define BUZZER_PIN          (1U << 6)   // Pin PA6: Pin di controllo per il buzzer attivo (attuatore)
+#define RAIN_BUTTON_PIN     (1U << 13)  // Pin PC13: Pulsante utente (Blu), usato per simulare pioggia forzata
+#define RESET_BUTTON_PIN    (1U << 14)  // Pin PC14: Pulsante di reset, usato per spegnere l'allarme
+
+#define NUM_FEATURES        5           // Numero totale di feature in ingresso al modello di ML
+#define HISTORY_SIZE        3           // Numero di campioni passati da conservare nello storico
+
+// ============================================================================
+// VARIABILI GLOBALI E STATI DEL FIRMWARE
+// ============================================================================
+
+// Contatore globale dei millisecondi trascorsi dall'avvio.
+// La keyword 'volatile' è fondamentale perché viene modificato dentro un'interrupt (SysTick)
+// e letto nel ciclo principale, impedendo al compilatore di ottimizzarlo via cache.
+static volatile uint32_t ms_ticks = 0;
+
+/**
+ * @brief Macchina a stati finiti (FSM) per la ricezione asincrona dei dati dal DHT11.
+ * Poiché il DHT11 invia impulsi a temporizzazione stretta, usiamo gli interrupt per catturarli.
+ */
+typedef enum {
+    DHT_IDLE = 0,           // Sensore a riposo, pronto per iniziare una nuova lettura
+    DHT_WAIT_RESPONSE_HIGH, // In attesa che il sensore termini il segnale di risposta iniziale
+    DHT_RECEIVING_BITS,     // Fase attiva di campionamento dei 40 bit trasmessi dal sensore
+    DHT_DONE,               // Ricezione dei 5 byte completata con successo
+    DHT_ERROR               // Stato di errore (riservato per eventuali timeout)
+} dht_state_t;
+
+// Variabili di stato e buffer di ricezione condivisi tra il main loop e le Interrupt Service Routine (ISR)
+static volatile dht_state_t dht_state = DHT_IDLE;
+static volatile uint8_t dht_bits[5] = {0}; // Buffer di 5 byte: [0]=Umidità intera, [1]=Umidità dec, [2]=Temp intera, [3]=Temp dec, [4]=Checksum
+static volatile uint8_t byte_idx = 0;      // Indice del byte corrente in fase di ricezione (da 0 a 4)
+static volatile uint8_t bit_idx = 0;       // Indice del bit corrente all'interno del byte (da 0 a 7)
+
+// Buffer circolari per la memorizzazione dello storico (utilizzati per calcolare le variazioni climatiche)
+static float temp_history[HISTORY_SIZE] = {0};
+static float rhum_history[HISTORY_SIZE] = {0};
+static uint8_t history_index = 0;          // Puntatore alla posizione corrente nel buffer circolare
+static uint8_t history_filled = 0;         // Flag che indica se lo storico è completamente pieno
+
+// Parametri per il filtro di persistenza (debounce logico dell'allarme)
+#define PERSISTENCE_THRESHOLD 3            // Numero di allerte consecutive necessarie prima di attivare il buzzer
+static uint8_t consecutive_alerts = 0;     // Contatore corrente delle allerte consecutive
+
+// ============================================================================
+// PROTOTIPI DELLE FUNZIONI INTERNE
+// ============================================================================
+static void SystemClock_Config(void);
+static void SysTick_Init(void);
+static void GPIO_Init(void);
+static void EXTI1_Init(void);
+static void delay_us(uint32_t us);
+static void calculate_features(float curr_temp, float curr_rhum, double features[NUM_FEATURES]);
+
+// ============================================================================
+// GESTIONE DELLE INTERRUPT (ISR - Interrupt Service Routines)
+// ============================================================================
+
+/**
+ * @brief ISR del Timer di Sistema (SysTick).
+ * @details Viene chiamata automaticamente dall'hardware ogni 1 millisecondo esatto.
+ *          Il suo unico compito è incrementare il contatore globale dei millisecondi.
+ */
+void SysTick_Handler(void) {
+    ms_ticks++;
+}
+
+/**
+ * @brief ISR per la linea di interrupt esterno EXTI 1 (Collegata al pin PA1 - DHT11).
+ * @details Questa funzione viene eseguita ogni volta che il pin PA1 rileva un cambiamento
+ *          di stato (fronte di salita o di discesa). Serve a decodificare i bit del DHT11
+ *          al volo, misurando la durata degli impulsi alti.
+ */
+void EXTI1_IRQHandler(void) {
+    // Controlla se l'interrupt è stato effettivamente generato dalla linea 1
+    if (EXTI->PR & (1U << 1)) {
+        EXTI->PR = (1U << 1); // Pulisce immediatamente il registro di pendidenza (richiesto dall'hardware)
+
+        // Legge il valore corrente del registro di decremento del SysTick per calcolare i tempi
+        uint32_t current_tick = SysTick->VAL;
+
+        // Se eravamo in attesa della risposta del sensore, passiamo alla ricezione dei bit
+        if (dht_state == DHT_WAIT_RESPONSE_HIGH) {
+            dht_state = DHT_RECEIVING_BITS;
+            byte_idx = 0;
+            bit_idx = 0;
+            // Azzera il buffer di ricezione dei 5 byte
+            for(uint8_t i = 0; i < 5; i++) {
+                dht_bits[i] = 0;
+            }
+        }
+        // Se siamo nella fase di ricezione dei bit, misuriamo la durata del livello alto
+        else if (dht_state == DHT_RECEIVING_BITS) {
+            static uint32_t prev_edge = 0;
+            // Calcola il tempo trascorso tra il fronte precedente e quello attuale
+            uint32_t duration = (prev_edge > current_tick) ? (prev_edge - current_tick) : (16000 - (current_tick - prev_edge));
+            prev_edge = current_tick;
+
+            // Quando il pin torna a livello basso, l'impulso è terminato: valutiamo se è uno '0' o un '1'
+            if (!(GPIOA->IDR & DHT11_PIN)) {
+                dht_bits[byte_idx] <<= 1; // Sposta a sinistra i bit esistenti per fare spazio al nuovo bit
+
+                // Se la durata dell'impulso alto supera una certa soglia (~50us), il bit è un '1' logico
+                if (duration > 500) {
+                    dht_bits[byte_idx] |= 1;
+                }
+
+                bit_idx++;
+                // Quando si ricevono 8 bit, passiamo al byte successivo
+                if (bit_idx >= 8) {
+                    bit_idx = 0;
+                    byte_idx++;
+                    // Se abbiamo ricevuto tutti e 5 i byte previsti dal protocollo, la lettura è finita
+                    if (byte_idx >= 5) {
+                        dht_state = DHT_DONE;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// CONFIGURAZIONE HARDWARE DI BASE (BARE-METAL)
+// ============================================================================
+
+/**
+ * @brief Configura il clock di sistema a 16 MHz utilizzando l'oscillatore interno (HSI).
+ */
+static void SystemClock_Config(void) {
+    // 1. Abilita l'oscillatore interno HSI (High Speed Internal)
+    RCC->CR |= RCC_CR_HSION;
+    while (!(RCC->CR & RCC_CR_HSIRDY)); // Attende che l'oscillatore sia stabile e pronto
+
+    // 2. Configura i cicli di attesa (latency) della memoria Flash per sicurezza a 16MHz
+    FLASH->ACR = FLASH_ACR_ICEN | FLASH_ACR_DCEN | FLASH_ACR_LATENCY_0WS;
+
+    // 3. Imposta i prescaler dei bus interni (AHB, APB1, APB2) a 1:1 (nessun fattore di divisione)
+    RCC->CFGR &= ~RCC_CFGR_HPRE;
+    RCC->CFGR &= ~RCC_CFGR_PPRE1;
+    RCC->CFGR &= ~RCC_CFGR_PPRE2;
+
+    // 4. Seleziona l'HSI come sorgente principale del System Clock (SYSCLK)
+    RCC->CFGR &= ~RCC_CFGR_SW;
+    while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSI);
+}
+
+/**
+ * @brief Configura il timer SysTick integrato nel processore ARM Cortex-M per scattare ogni 1ms.
+ */
+static void SysTick_Init(void) {
+    SysTick->LOAD = (16000000 / 1000) - 1; // 16 milioni di cicli al secondo / 1000 = 1 millisecondo
+    SysTick->VAL = 0;                      // Azzera il valore attuale del contatore
+    SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk |
+                    SysTick_CTRL_TICKINT_Msk |
+                    SysTick_CTRL_ENABLE_Msk; // Abilita clock, interrupt e accende il timer
+}
+
+/**
+ * @brief Funzione di ritardo di precisione in microsecondi basata su istruzioni di ciclo macchina vuote (NOP).
+ * @param us Numero di microsecondi di attesa.
+ */
+static void delay_us(uint32_t us) {
+    us *= (16 / 4); // Fattore di calibrazione empirico basato su clock a 16MHz
+    while (us--) {
+        __NOP(); // No-Operation (mantiene la CPU occupata per un ciclo clock)
+    }
+}
+
+/**
+ * @brief Inizializza i pin GPIO necessari per il sensore, il buzzer e i pulsanti di controllo.
+ */
+static void GPIO_Init(void) {
+    // 1. Abilita il clock per la porta GPIOA e la porta GPIOC sul bus AHB1
+    RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN | RCC_AHB1ENR_GPIOCEN;
+
+    // 2. Configura PA1 (DHT11 Data) inizialmente come Output Push-Pull per inviare il segnale di start
+    GPIOA->MODER &= ~(3U << (1 * 2)); // Pulisce i bit di modo
+    GPIOA->MODER |=  (1U << (1 * 2)); // Imposta come Output (01)
+    GPIOA->OTYPER &= ~(1U << 1);        // Push-Pull
+    GPIOA->OSPEEDR |= (3U << (1 * 2));  // Massima velocità di risposta del pin
+
+    // 3. Configura PA6 (Buzzer Attivo) come Output Push-Pull
+    GPIOA->MODER &= ~(3U << (6 * 2));
+    GPIOA->MODER |=  (1U << (6 * 2));
+    GPIOA->OTYPER &= ~(1U << 6);
+    GPIOA->PUPDR  &= ~(3U << (6 * 2));
+
+    // 4. Configura PC13 (Pulsante Blu) e PC14 (Pulsante Reset) come Input con resistenza di Pull-Up interna attiva
+    GPIOC->MODER &= ~((3U << (13 * 2)) | (3U << (14 * 2))); // Modalità Input (00)
+    GPIOC->PUPDR |=  ((1U << (13 * 2)) | (1U << (14 * 2))); // Pull-up interno abilitato (01)
+}
+
+/**
+ * @brief Configura l'External Interrupt Controller (EXTI) per agganciare l'interrupt al pin PA1.
+ */
+static void EXTI1_Init(void) {
+    // 1. Abilita il clock per il multiplexer di sistema SYSCFG
+    RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
+
+    // 2. Collega la linea EXTI 1 alla porta GPIOA (ovvero al pin PA1)
+    SYSCFG->EXTICR[0] &= ~(0x0F << 4);
+    SYSCFG->EXTICR[0] |=  (0x00 << 4); // 0x00 seleziona la porta A
+
+    // 3. Sblocca la maschera di interrupt per la linea 1 consentendo le interruzioni
+    EXTI->IMR |= (1U << 1);
+
+    // 4. Configura l'interruzione su entrambi i fronti d'onda (sia in salita che in discesa)
+    EXTI->RTSR |= (1U << 1); // Rising trigger abilitato
+    EXTI->FTSR |= (1U << 1); // Falling trigger abilitato
+
+    // 5. Configura la priorità e abilita l'interrupt nel NVIC (Nested Vectored Interrupt Controller)
+    NVIC_SetPriority(EXTI1_IRQn, 2);
+    NVIC_EnableIRQ(EXTI1_IRQn);
+}
+
+/**
+ * @brief Invia il segnale iniziale (Start Pulse) al sensore DHT11 per risvegliarlo e richiedere i dati.
+ */
+static void DHT11_StartRead(void) {
+    // Disabilita temporaneamente l'interrupt per evitare che il microcontrollore interpreti
+    // i nostri stessi comandi di start come dati in arrivo
+    EXTI->IMR &= ~(1U << 1);
+
+    // Riconfigura temporaneamente PA1 come Output
+    GPIOA->MODER &= ~(3U << (1 * 2));
+    GPIOA->MODER |=  (1U << (1 * 2));
+
+    // Invia il segnale di start: livello basso per almeno 20ms, poi livello alto per 40us
+    GPIOA->BSRR = (DHT11_PIN << 16); // Mette il pin a 0 (Reset)
+    delay_us(20000);
+    GPIOA->BSRR = DHT11_PIN;         // Mette il pin a 1 (Set)
+    delay_us(40);
+
+    // Riconfigura il pin PA1 come Input per lasciare che il sensore prenda il controllo della linea
+    GPIOA->MODER &= ~(3U << (1 * 2));
+
+    dht_state = DHT_WAIT_RESPONSE_HIGH; // Aggiorna lo stato della macchina a stati
+
+    // Pulisci eventuali flag di interrupt accumulati e riabilita la linea EXTI 1
+    EXTI->PR = (1U << 1);
+    EXTI->IMR |= (1U << 1);
+}
+
+// ============================================================================
+// ELABORAZIONE DATI E FEATURE ENGINEERING PER IL MODELLO DI ML
+// ============================================================================
+
+/**
+ * @brief Calcola le feature derivate (delta temporali e medie mobili) da passare al modello di ML.
+ * @param curr_temp Temperatura attuale appena misurata.
+ * @param curr_rhum Umidità relativa attuale appena misurata.
+ * @param features Vettore di 5 elementi di tipo double richiesto dal modello Random Forest.
+ */
+static void calculate_features(float curr_temp, float curr_rhum, double features[NUM_FEATURES]) {
+    // Memorizza i dati attuali all'interno dello storico circolare
+    temp_history[history_index] = curr_temp;
+    rhum_history[history_index] = curr_rhum;
+
+    // Trova l'indice del campione precedente nello storico
+    uint8_t prev_index = (history_index + HISTORY_SIZE - 1) % HISTORY_SIZE;
+
+    // Calcola la variazione (differenza) rispetto al campione precedente
+    float temp_diff = curr_temp - temp_history[prev_index];
+    float rhum_diff = curr_rhum - rhum_history[prev_index];
+
+    // Calcola la media mobile dell'umidità basata sui campioni storici disponibili
+    float rhum_sum = 0.0f;
+    for (uint8_t k = 0; k < HISTORY_SIZE; k++) {
+        rhum_sum += rhum_history[k];
+    }
+    float rhum_rolling_mean = rhum_sum / HISTORY_SIZE;
+
+    // Popola l'array finale con le 5 feature richieste dal modello Random Forest generato da m2cgen:
+    features[0] = (double)curr_temp;       // 1. Temperatura corrente
+    features[1] = (double)curr_rhum;       // 2. Umidità corrente
+    features[2] = (double)temp_diff;       // 3. Variazione di temperatura (delta)
+    features[3] = (double)rhum_diff;       // 4. Variazione di umidità (delta)
+    features[4] = (double)rhum_rolling_mean; // 5. Media mobile dell'umidità
+
+    // Sposta l'indice circolare in avanti
+    history_index = (history_index + 1) % HISTORY_SIZE;
+    if (!history_filled && history_index == 0) {
+        history_filled = 1; // Lo storico è ora completamente pieno
+    }
+}
+
+// ============================================================================
+// FUNZIONE PRINCIPALE (MAIN)
+// ============================================================================
+
+int main(void) {
+    // Inizializzazione dell'hardware di base e delle periferiche
+    SystemClock_Config();
+    SysTick_Init();
+    GPIO_Init();
+    EXTI1_Init();
+
+    float current_temp = 0.0f;
+    float current_rhum = 0.0f;
+    double model_features[NUM_FEATURES];
+
+    // Ciclo infinito principale del microcontrollore
+    while (1) {
+        static uint32_t last_sample_time = 0;
+        static uint32_t last_button_check = 0;
+
+        // --- 1. GESTIONE DEI PULSANTI MANUALI (Override) ---
+        // Controlla lo stato dei pulsanti ogni 50 millisecondi (filtro software rudimentale anti-rimbalzo)
+        if (ms_ticks - last_button_check >= 50) {
+            last_button_check = ms_ticks;
+
+            // Se il pulsante blu (PC13) viene premuto (livello basso a causa della pull-up interna)
+            if (!(GPIOC->IDR & RAIN_BUTTON_PIN)) {
+                consecutive_alerts = PERSISTENCE_THRESHOLD; // Forza il superamento della soglia di allarme
+                GPIOA->BSRR = BUZZER_PIN;                   // Accende immediatamente il buzzer (imposta PA6 a 1)
+            }
+            // Se il pulsante di reset (PC14) viene premuto
+            else if (!(GPIOC->IDR & RESET_BUTTON_PIN)) {
+                consecutive_alerts = 0;                     // Azzera le allerte
+                GPIOA->BSRR = (BUZZER_PIN << 16);           // Spegne immediatamente il buzzer (imposta PA6 a 0)
+            }
+        }
+
+        // --- 2. CAMPIONAMENTO AUTOMATICO PERIODICO (Ogni 2 secondi) ---
+        // Verifica se sono trascorsi almeno 2000 ms dall'ultima lettura del sensore
+        if (ms_ticks - last_sample_time >= 2000) {
+            last_sample_time = ms_ticks;
+            // Se la macchina a stati è libera, avvia una nuova richiesta asincrona al DHT11
+            if (dht_state == DHT_IDLE || dht_state == DHT_DONE) {
+                DHT11_StartRead();
+            }
+        }
+
+        // --- 3. ELABORAZIONE AUTOMATICA DEI DATI DEL SENSORE ---
+        // Se la routine di interrupt ha completato con successo la ricezione dei 5 byte
+        if (dht_state == DHT_DONE) {
+            // Verifica dell'integrità dei dati tramite checksum (il 5° byte deve essere uguale alla somma dei primi 4)
+            if (dht_bits[4] == ((dht_bits[0] + dht_bits[1] + dht_bits[2] + dht_bits[3]) & 0xFF)) {
+                current_rhum = (float)dht_bits[0]; // Estrae l'umidità intera
+                current_temp = (float)dht_bits[2]; // Estrae la temperatura intera
+
+                // Converte i dati grezzi in feature per il modello di Machine Learning
+                calculate_features(current_temp, current_rhum, model_features);
+
+                // Richiama la funzione di inferenza del modello Random Forest (generata da m2cgen)
+                // Restituisce un valore continuo tra 0.0 e 1.0 (probabilità di evento meteo critico)
+                double prediction = score(model_features);
+
+                // Filtro di persistenza (debounce): richiede conferme multiple prima di cambiare lo stato dell'allarme
+                if (prediction >= 0.5) { // Se la probabilità stimata supera o eguaglia il 50%
+                    if (consecutive_alerts < PERSISTENCE_THRESHOLD) {
+                        consecutive_alerts++;
+                    }
+                } else { // Se la probabilità torna sotto la soglia di sicurezza
+                    if (consecutive_alerts > 0) {
+                        consecutive_alerts--;
+                    }
+                }
+
+                // Attiva o spegne il buzzer fisico in base al raggiungimento della soglia di persistenza
+                if (consecutive_alerts >= PERSISTENCE_THRESHOLD) {
+                    GPIOA->BSRR = BUZZER_PIN;         // Attiva il buzzer (mette PA6 a livello alto)
+                } else {
+                    GPIOA->BSRR = (BUZZER_PIN << 16); // Spegne il buzzer (mette PA6 a livello basso)
+                }
+            }
+
+            // Riporta la macchina a stati in condizione di riposo in attesa del prossimo ciclo temporizzato
+            dht_state = DHT_IDLE;
+        }
+    }
+}

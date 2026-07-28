@@ -17,3 +17,63 @@ Command-line arguments:  -os macosx -ws cocoa -arch aarch64 -keyring /Users/mact
 
 !ENTRY org.eclipse.cdt.core 1 0 2026-07-25 18:23:20.267
 !MESSAGE Indexed 'WthNcasting' (3 sources, 53 headers) in 0,579 sec: 1.954 declarations; 2.867 references; 0 unresolved inclusions; 2 syntax errors; 0 unresolved names (0%)
+!SESSION 2026-07-28 09:12:05.185 -----------------------------------------------
+eclipse.buildId=Version 2.2.0
+java.version=21.0.10
+java.vendor=Eclipse Adoptium
+BootLoader constants: OS=macosx, ARCH=aarch64, WS=cocoa, NL=it_IT
+Framework arguments:  -keyring /Users/mactommy/.eclipse_keyring
+Command-line arguments:  -os macosx -ws cocoa -arch aarch64 -keyring /Users/mactommy/.eclipse_keyring
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 1 1 2026-07-28 09:12:32.083
+!MESSAGE Log4j2 initialized with config file /Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/.metadata/.log4j2.xml
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 1 1 2026-07-28 09:12:34.516
+!MESSAGE Started RMI Server, listening on port 41337
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 4 4 2026-07-28 09:12:34.707
+!MESSAGE ProjectImporter: mdfind -name lsregister didn't returned anything
+
+!ENTRY com.st.stm32cube.ide.mcu.debug.launch 2 0 2026-07-28 09:19:59.829
+!MESSAGE Won't launch debug session since we failed to locate the binary.
+
+!ENTRY com.st.stm32cube.ide.mcu.debug.launch 2 0 2026-07-28 09:24:00.968
+!MESSAGE Won't launch debug session since we failed to locate the binary.
+
+!ENTRY com.st.stm32cube.ide.mcu.debug.launch 2 0 2026-07-28 09:25:49.934
+!MESSAGE Won't launch debug session since we failed to locate the binary.
+!SESSION 2026-07-28 09:38:51.663 -----------------------------------------------
+eclipse.buildId=Version 2.2.0
+java.version=21.0.10
+java.vendor=Eclipse Adoptium
+BootLoader constants: OS=macosx, ARCH=aarch64, WS=cocoa, NL=it_IT
+Framework arguments:  -keyring /Users/mactommy/.eclipse_keyring
+Command-line arguments:  -os macosx -ws cocoa -arch aarch64 -keyring /Users/mactommy/.eclipse_keyring
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 1 1 2026-07-28 09:38:58.532
+!MESSAGE Log4j2 initialized with config file /Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/.metadata/.log4j2.xml
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 1 1 2026-07-28 09:39:01.103
+!MESSAGE Started RMI Server, listening on port 41337
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 1 1 2026-07-28 09:39:04.712
+!MESSAGE ProjectImporter: already registered
+
+!ENTRY org.eclipse.cdt.core 1 0 2026-07-28 09:48:13.531
+!MESSAGE Indexed 'testCubeIde' (3 sources, 53 headers) in 0,217 sec: 1.954 declarations; 2.867 references; 0 unresolved inclusions; 2 syntax errors; 0 unresolved names (0%)
+!SESSION 2026-07-28 10:33:45.667 -----------------------------------------------
+eclipse.buildId=Version 2.2.0
+java.version=21.0.10
+java.vendor=Eclipse Adoptium
+BootLoader constants: OS=macosx, ARCH=aarch64, WS=cocoa, NL=it_IT
+Framework arguments:  -keyring /Users/mactommy/.eclipse_keyring
+Command-line arguments:  -os macosx -ws cocoa -arch aarch64 -keyring /Users/mactommy/.eclipse_keyring
+
+!ENTRY org.eclipse.core.resources 2 10035 2026-07-28 10:33:50.669
+!MESSAGE The workspace exited with unsaved changes in the previous session; refreshing workspace to recover changes.
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 1 1 2026-07-28 10:33:52.945
+!MESSAGE Log4j2 initialized with config file /Users/mactommy/Desktop/scrivania/magistrale lm32 - Università San Raffaele /esami/IOT E SISTEMI INTELLIGENTI 3D/progetto/previsioni metereologiche/progetto-IOTeSistemiIntelligenti3D/WthNcasting/.metadata/.log4j2.xml
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 1 1 2026-07-28 10:33:55.565
+!MESSAGE Started RMI Server, listening on port 41337

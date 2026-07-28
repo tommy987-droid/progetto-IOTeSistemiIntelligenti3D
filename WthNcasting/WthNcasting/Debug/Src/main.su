@@ -1,0 +1,10 @@
+../Inc/weather_model.h:2:6:add_vectors	40	static
+../Inc/weather_model.h:6:6:mul_vector_number	48	static
+../Inc/weather_model.h:10:6:score	25816	static
+../Src/main.c:103:6:SysTick_Handler	4	static
+../Src/main.c:110:13:FPU_Init	16	static
+../Src/main.c:116:13:SysTick_Init	4	static
+../Src/main.c:123:13:GPIO_Init	4	static
+../Src/main.c:145:12:DHT11_Read_Safe	48	static
+../Src/main.c:213:13:calculate_features	56	static
+../Src/main.c:257:5:main	16	static
