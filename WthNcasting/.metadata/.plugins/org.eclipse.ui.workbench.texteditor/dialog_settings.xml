@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<section name="Workbench">
+	<section name="java.lang.Class">
+		<item key="replaceBarOpen" value="false"/>
+		<list key="findhistory">
+			<item value="if (DHT11_Read_Safe"/>
+			<item value="main"/>
+			<item value="model_features[0] = 29.0;"/>
+		</list>
+	</section>
+</section>

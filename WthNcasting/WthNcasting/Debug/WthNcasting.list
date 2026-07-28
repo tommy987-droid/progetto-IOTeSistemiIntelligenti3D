@@ -55887,7 +55887,7 @@ int main(void) {
     static uint32_t last_reset_button_press = 0;
 
     while (1) {
-        // Gestione del pulsante di override manuale per la pioggia (PC13, logica attiva bassa con filtro antiribaltamento)
+        // Gestione del pulsante di override manuale per la pioggia (PC13, logica attiva bassa con filtro debounce)
         if (!(GPIOC->IDR & RAIN_BUTTON_PIN)) {
  8027c5e:	4b75      	ldr	r3, [pc, #468]	@ (8027e34 <main+0x1e8>)
  8027c60:	691b      	ldr	r3, [r3, #16]
@@ -55922,7 +55922,7 @@ int main(void) {
  8027c92:	e01d      	b.n	8027cd0 <main+0x84>
             }
         }
-        // Gestione del pulsante di reset generale dell'allarme (PC14, logica attiva bassa con filtro antiribaltamento)
+        // Gestione del pulsante di reset generale dell'allarme (PC14, logica attiva bassa con filtro debounce)
         else if (!(GPIOC->IDR & RESET_BUTTON_PIN)) {
  8027c94:	4b67      	ldr	r3, [pc, #412]	@ (8027e34 <main+0x1e8>)
  8027c96:	691b      	ldr	r3, [r3, #16]

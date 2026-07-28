@@ -5,3 +5,4 @@ current_rhum
 model_features
 prediction
 consecutive_alerts
+model_output[0]
